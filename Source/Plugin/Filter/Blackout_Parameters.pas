@@ -8,13 +8,16 @@
 interface
 
 uses
-  Blackout_Effect;
+  Blackout_Effect, Blackout_Lighting;
 
 // DLL所有の設定項目を初期値で登録する。
 procedure RegisterBlackoutParameters;
 
 // AviUtl2が現在のフレーム用に設定した値を取得する。ホストの値は変更しない。
 function ReadBlackoutSettings: TBlackoutSettings;
+
+// 現在の灯りと光源の表示設定を取得する。ホストの値は変更しない。
+function ReadLightSettings: TBlackoutLightSettings;
 
 implementation
 
@@ -35,12 +38,26 @@ const
     (Name: nil; Value: 0)
   );
 
+  LightItems: array[0..3] of TFILTER_ITEM_SELECT_ITEM = (
+    (Name: 'なし'; Value: Ord(blNone)),
+    (Name: '懐中電灯'; Value: Ord(blFlashlight)),
+    (Name: 'ロウソク'; Value: Ord(blCandle)),
+    (Name: nil; Value: 0)
+  );
+
 var
-  EffectGroup, TimeGroup, ImageGroup, ExtraGroup: TFILTER_ITEM_GROUP;
+  EffectGroup, TimeGroup, ImageGroup, ExtraGroup, LightGroup,
+    FlashlightGroup, CandleGroup: TFILTER_ITEM_GROUP;
   ModeItem, StyleItem: TFILTER_ITEM_SELECT;
   DelayItem, DurationItem, AmbientItem, ThresholdItem, RetentionItem,
     TintStrengthItem, ReliefItem: TFILTER_ITEM_TRACK;
   TintItem: TFILTER_ITEM_COLOR;
+  LightItem: TFILTER_ITEM_SELECT;
+  ShowSourceItem: TFILTER_ITEM_CHECK;
+  LightStrengthItem, SourceScaleItem, FlashXItem, FlashYItem, FlashZItem, FlashRXItem,
+    FlashRYItem, FlashRZItem, FlashCenterXItem, FlashCenterYItem, FlashCenterZItem,
+    BeamAngleItem, CandleXItem, CandleYItem,
+    CandleRadiusItem, FlameHeightItem: TFILTER_ITEM_TRACK;
 
 procedure RegisterBlackoutParameters;
 begin
@@ -61,6 +78,30 @@ begin
 
   AddGroup(ExtraGroup, '追加演出設定', 0);
   AddTrack(ReliefItem, '一時復電強度', 35, 0, 100, 1);
+
+  AddGroup(LightGroup, '灯り', 1);
+  AddSelect(LightItem, '灯りの種類', Ord(blNone), @LightItems[0]);
+  AddTrack(LightStrengthItem, '灯りの強さ', 100, 0, 100, 1);
+  AddCheck(ShowSourceItem, '光源を表示', 1);
+  AddTrack(SourceScaleItem, '光源の拡大率', 100, 10, 400, 0.1);
+
+  AddGroup(FlashlightGroup, '懐中電灯', 0);
+  AddTrack(FlashXItem, '光源 X', 0, -8192, 8192, 0.1);
+  AddTrack(FlashYItem, '光源 Y', 200, -8192, 8192, 0.1);
+  AddTrack(FlashZItem, '光源 Z', 400, 1, 8192, 0.1);
+  AddTrack(FlashRXItem, '回転 X', -26.6, -360, 360, 0.1);
+  AddTrack(FlashRYItem, '回転 Y', 0, -360, 360, 0.1);
+  AddTrack(FlashRZItem, '回転 Z', 0, -360, 360, 0.1);
+  AddTrack(BeamAngleItem, '照射角', 36, 1, 140, 0.1);
+  AddTrack(FlashCenterXItem, '中心 X', 0, -8192, 8192, 0.1);
+  AddTrack(FlashCenterYItem, '中心 Y', 0, -8192, 8192, 0.1);
+  AddTrack(FlashCenterZItem, '中心 Z', 0, -8192, 8192, 0.1);
+
+  AddGroup(CandleGroup, 'ロウソク', 0);
+  AddTrack(CandleXItem, '炎の付け根 X', 0, -8192, 8192, 0.1);
+  AddTrack(CandleYItem, '炎の付け根 Y', 80, -8192, 8192, 0.1);
+  AddTrack(CandleRadiusItem, '照明範囲', 180, 0, 4096, 1);
+  AddTrack(FlameHeightItem, '炎の高さ', 92, 0, 1024, 1);
 end;
 
 function TrackValue(const Item: TFILTER_ITEM_TRACK): Double; inline;
@@ -86,6 +127,41 @@ begin
   Result.TintR := TintItem.R;
   Result.TintG := TintItem.G;
   Result.TintB := TintItem.B;
+end;
+
+function ReadLightSettings: TBlackoutLightSettings;
+begin
+  Result := Default(TBlackoutLightSettings);
+  Result.Kind := TBlackoutLightKind(EnsureRange(LightItem.Value,
+    Ord(Low(TBlackoutLightKind)), Ord(High(TBlackoutLightKind))));
+  Result.Strength := TrackValue(LightStrengthItem) / 100;
+  Result.ShowSource := ShowSourceItem.Value <> 0;
+  Result.SourceScale := TrackValue(SourceScaleItem) / 100;
+  if (Result.Strength <= 0) and not Result.ShowSource then
+    Exit;
+
+  case Result.Kind of
+    blFlashlight:
+      begin
+        Result.Flashlight.X := TrackValue(FlashXItem);
+        Result.Flashlight.Y := TrackValue(FlashYItem);
+        Result.Flashlight.Z := TrackValue(FlashZItem);
+        Result.Flashlight.RX := TrackValue(FlashRXItem);
+        Result.Flashlight.RY := TrackValue(FlashRYItem);
+        Result.Flashlight.RZ := TrackValue(FlashRZItem);
+        Result.Flashlight.BeamAngle := TrackValue(BeamAngleItem);
+        Result.Flashlight.Center.X := TrackValue(FlashCenterXItem);
+        Result.Flashlight.Center.Y := TrackValue(FlashCenterYItem);
+        Result.Flashlight.Center.Z := TrackValue(FlashCenterZItem);
+      end;
+    blCandle:
+      begin
+        Result.Candle.X := TrackValue(CandleXItem);
+        Result.Candle.Y := TrackValue(CandleYItem);
+        Result.Candle.Radius := TrackValue(CandleRadiusItem);
+        Result.Candle.FlameHeight := TrackValue(FlameHeightItem);
+      end;
+  end;
 end;
 
 end.

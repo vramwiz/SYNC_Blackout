@@ -20,7 +20,8 @@ implementation
 
 uses
   Winapi.Windows, System.SysUtils, System.SyncObjs,
-  Blackout_Effect, Blackout_Parameters, PluginFilterTable;
+  Blackout_Effect, Blackout_Lighting, Blackout_LightSource, Blackout_Parameters,
+  PluginFilterTable;
 
 type
   TBlackoutSession = class
@@ -63,14 +64,22 @@ var
   Obj: POBJECT_INFO;
   PixelCount: Int64;
   Settings: TBlackoutSettings;
+  LightSettings: TBlackoutLightSettings;
+  Light: TBlackoutLightFrame;
   Amount: Double;
+  NeedsBlackout, ShowSource, ShowFlame: Boolean;
 begin
   Obj := Video^.Object_;
   if (Obj^.Width <= 0) or (Obj^.Height <= 0) then
     Exit(1);
   Settings := ReadBlackoutSettings;
   Amount := BlackoutAmount(Settings, Obj^.Time, LastFrameTime(Video^.Scene, Obj^.FrameTotal));
-  if (Amount <= 0) or ((Settings.Ambient = 1) and (Settings.TintStrength = 0)) then
+  LightSettings := ReadLightSettings;
+  NeedsBlackout := (Amount > 0) and ((Settings.Ambient < 1) or (Settings.TintStrength > 0));
+  ShowSource := LightSettings.ShowSource and (LightSettings.Kind <> blNone);
+  ShowFlame := ShowSource and (LightSettings.Kind = blCandle) and
+    (Amount > 0) and (LightSettings.Strength > 0) and (LightSettings.Candle.FlameHeight > 0);
+  if not (NeedsBlackout or ShowSource) then
     Exit(1);
 
   Result := 0;
@@ -80,11 +89,18 @@ begin
   if PixelCount > MaxInt div SizeOf(TPIXEL_RGBA) then
     Exit;
 
+  if NeedsBlackout or ShowFlame then
+    Light := PrepareBlackoutLight(LightSettings, Obj^.Width, Obj^.Height, Obj^.Time);
   FLock.Acquire;
   try
     SetLength(FPixels, NativeInt(PixelCount));
     Video^.GetImageData(@FPixels[0]);
-    ApplyBlackout(@FPixels[0], NativeInt(PixelCount), Settings, Amount);
+    if NeedsBlackout then
+      ApplyBlackout(@FPixels[0], Obj^.Width, Obj^.Height, Settings, Amount, Light);
+    if ShowSource then
+      DrawLightSource(@FPixels[0], Obj^.Width, Obj^.Height, LightSettings, Amount);
+    if ShowFlame then
+      Light.DrawFlame(@FPixels[0], Obj^.Width, Obj^.Height, Amount);
     Video^.SetImageData(@FPixels[0], Obj^.Width, Obj^.Height);
     Result := 1;
   finally

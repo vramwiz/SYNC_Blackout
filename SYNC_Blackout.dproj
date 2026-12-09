@@ -91,6 +91,8 @@
         </DelphiCompile>
         <DCCReference Include="Source\Lib\AviUtl2FilterTypes.pas"/>
         <DCCReference Include="Source\Lib\FilterTable\PluginFilterTable.pas"/>
+        <DCCReference Include="Source\Common\Blackout_Lighting.pas"/>
+        <DCCReference Include="Source\Common\Blackout_LightSource.pas"/>
         <DCCReference Include="Source\Common\Blackout_Effect.pas"/>
         <DCCReference Include="Source\Plugin\Filter\Blackout_Parameters.pas"/>
         <DCCReference Include="Source\Plugin\Filter\SYNC_Blackout_FilterPlugin.pas"/>

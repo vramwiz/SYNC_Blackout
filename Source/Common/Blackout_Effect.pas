@@ -8,7 +8,7 @@
 interface
 
 uses
-  AviUtl2FilterTypes;
+  AviUtl2FilterTypes, Blackout_Lighting;
 
 type
   TBlackoutMode = (bmPowerLoss, bmBlackout, bmRecovery);
@@ -27,14 +27,15 @@ type
 function BlackoutAmount(const Settings: TBlackoutSettings;
   Time, LastFrameTime: Double): Double;
 
-// Count 画素の RGB をその場で補正する。アルファと完全透明画素は書き換えない。
-procedure ApplyBlackout(Pixel: PPIXEL_RGBA; Count: NativeInt;
-  const Settings: TBlackoutSettings; Amount: Double);
+// 借用中の Width × Height 画像をその場で補正し、照らされた範囲を入力色に戻す。
+// アルファと完全透明画素は書き換えず、画像は保持しない。
+procedure ApplyBlackout(Pixel: PPIXEL_RGBA; Width, Height: Integer;
+  const Settings: TBlackoutSettings; Amount: Double; const Light: TBlackoutLightFrame);
 
 implementation
 
 uses
-  System.Math;
+  System.Math, System.Types;
 
 const
   MIN_PERIOD = 0.01;
@@ -159,6 +160,7 @@ type
   TLumaCorrection = record
     Gain, AddR, AddG, AddB: Integer;
   end;
+  TLumaCorrections = array[Byte] of TLumaCorrection;
 
 function CorrectChannel(Value: Byte; Gain, Add: Integer): Byte; inline;
 var
@@ -170,13 +172,46 @@ begin
   Result := Byte(Corrected);
 end;
 
-procedure ApplyBlackout(Pixel: PPIXEL_RGBA; Count: NativeInt;
-  const Settings: TBlackoutSettings; Amount: Double);
+procedure CorrectPixel(var Pixel: TPIXEL_RGBA; const Corrections: TLumaCorrections); inline;
 var
-  Corrections: array[Byte] of TLumaCorrection;
-  Correction: ^TLumaCorrection;
   Luma: Integer;
+  Correction: ^TLumaCorrection;
+begin
+  // Rec.709 の輝度係数を 256 分率で近似する。
+  Luma := (54 * Integer(Pixel.R) + 183 * Integer(Pixel.G) +
+    19 * Integer(Pixel.B) + 128) shr 8;
+  Correction := @Corrections[Luma];
+  Pixel.R := CorrectChannel(Pixel.R, Correction^.Gain, Correction^.AddR);
+  Pixel.G := CorrectChannel(Pixel.G, Correction^.Gain, Correction^.AddG);
+  Pixel.B := CorrectChannel(Pixel.B, Correction^.Gain, Correction^.AddB);
+end;
+
+procedure CorrectSpan(var Pixel: PPIXEL_RGBA; Count: NativeInt;
+  const Corrections: TLumaCorrections);
+begin
+  while Count > 0 do
+  begin
+    if Pixel^.A <> 0 then
+      CorrectPixel(Pixel^, Corrections);
+    Inc(Pixel);
+    Dec(Count);
+  end;
+end;
+
+function RestoreChannel(Dark, Original: Byte; Weight: Integer): Byte; inline;
+begin
+  Result := (Dark * (LIGHT_WEIGHT_SCALE - Weight) + Original * Weight +
+    LIGHT_WEIGHT_SCALE div 2) div LIGHT_WEIGHT_SCALE;
+end;
+
+procedure ApplyBlackout(Pixel: PPIXEL_RGBA; Width, Height: Integer;
+  const Settings: TBlackoutSettings; Amount: Double; const Light: TBlackoutLightFrame);
+var
+  Corrections: TLumaCorrections;
+  Area: TRect;
+  Luma, X, Y, Weight: Integer;
   Mask, Gain, Tint: Double;
+  Original: TPIXEL_RGBA;
 begin
   // 補間と色の係数を輝度ごとに計算し、画素ループは整数演算だけで処理する。
   for Luma := 0 to High(Byte) do
@@ -191,21 +226,39 @@ begin
     Corrections[Luma].AddB := Round(Settings.TintB * Tint);
   end;
 
-  while Count > 0 do
+  Area := Light.Bounds;
+  if Area.IsEmpty then
   begin
-    if Pixel^.A <> 0 then
-    begin
-      // Rec.709 の輝度係数を 256 分率で近似する。
-      Luma := (54 * Integer(Pixel^.R) + 183 * Integer(Pixel^.G) +
-        19 * Integer(Pixel^.B) + 128) shr 8;
-      Correction := @Corrections[Luma];
-      Pixel^.R := CorrectChannel(Pixel^.R, Correction^.Gain, Correction^.AddR);
-      Pixel^.G := CorrectChannel(Pixel^.G, Correction^.Gain, Correction^.AddG);
-      Pixel^.B := CorrectChannel(Pixel^.B, Correction^.Gain, Correction^.AddB);
-    end;
-    Inc(Pixel);
-    Dec(Count);
+    CorrectSpan(Pixel, NativeInt(Width) * Height, Corrections);
+    Exit;
   end;
+
+  CorrectSpan(Pixel, NativeInt(Width) * Area.Top, Corrections);
+  for Y := Area.Top to Area.Bottom - 1 do
+  begin
+    CorrectSpan(Pixel, Area.Left, Corrections);
+    for X := Area.Left to Area.Right - 1 do
+    begin
+      if Pixel^.A <> 0 then
+      begin
+        Weight := Light.RestoreWeight(X, Y);
+        if Weight < LIGHT_WEIGHT_SCALE then
+        begin
+          Original := Pixel^;
+          CorrectPixel(Pixel^, Corrections);
+          if Weight > 0 then
+          begin
+            Pixel^.R := RestoreChannel(Pixel^.R, Original.R, Weight);
+            Pixel^.G := RestoreChannel(Pixel^.G, Original.G, Weight);
+            Pixel^.B := RestoreChannel(Pixel^.B, Original.B, Weight);
+          end;
+        end;
+      end;
+      Inc(Pixel);
+    end;
+    CorrectSpan(Pixel, Width - Area.Right, Corrections);
+  end;
+  CorrectSpan(Pixel, NativeInt(Width) * (Height - Area.Bottom), Corrections);
 end;
 
 end.

@@ -11,6 +11,8 @@
 uses
   AviUtl2FilterTypes in 'Source\Lib\AviUtl2FilterTypes.pas',
   PluginFilterTable in 'Source\Lib\FilterTable\PluginFilterTable.pas',
+  Blackout_Lighting in 'Source\Common\Blackout_Lighting.pas',
+  Blackout_LightSource in 'Source\Common\Blackout_LightSource.pas',
   Blackout_Effect in 'Source\Common\Blackout_Effect.pas',
   Blackout_Parameters in 'Source\Plugin\Filter\Blackout_Parameters.pas',
   SYNC_Blackout_FilterPlugin in 'Source\Plugin\Filter\SYNC_Blackout_FilterPlugin.pas';

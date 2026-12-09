@@ -48,3 +48,23 @@ cmd /c 'call "C:\Program Files (x86)\Embarcadero\Studio\37.0\bin\rsvars.bat" && 
 - Win64/Verification/BlackoutVerify.exe から両構成の本番 AUF2 を読み込み、それぞれ180フレーム呼び出した。公開関数、登録と標準項目、通常状態の素通し、しきい値の連続性、ハイライト、加算色、透明度、各モードの終端、0秒と短い配置、周期とシークの再現性を確認した。検査ソースと Debug / Release のログは同フォルダーにある。検証はコマンドラインで実施した。
 - 最終配置は Release。サイズは 1643520 バイト、SHA-256 は C3414572A068EA6F12D596087D1C9DC304A3EB2CDE4DF3478888BEDB1AF1CB87。配置先には SYNC_Blackout.auf2 がある。
 - setup の5ファイルはコピー元と SHA-256 が一致した。
+
+## 2026-12-09 灯りの追加
+
+- 「停電演出」に「灯りの種類」を追加した。初期値は「なし」。照らされた画素は停電処理後の RGB と入力 RGB を混ぜ、照明が最大の部分では入力 RGB をそのまま使う。
+- Source/Common/Blackout_Lighting.pas が照射範囲と炎の描画を担当する。懐中電灯は光源 XYZ と回転 XYZ から決まる円錐を映像面に投影する。ロウソクは SYNC_FireFX のろうそくプリセットの炎形と色を参照し、付け根と時刻から周囲の灯りと炎を計算する。
+- Delphi 37.0 / MSBuild で Win64 Debug、Release の順に Rebuild し、両方とも警告0・エラー0。BlackoutVerify.exe で各本番 AUF2 を201フレーム検査した。既存の停電演出に加え、XYZ の位置と回転、照射角、元の色への復元、炎のアルファ合成、シークを確認した。
+- AviUtl2 が配置済み AUF2 をロード中だったため、DCC_ExeOutput をビルド時に上書きし、Win64/Verification/Debug と Win64/Verification/Release に出力した。Release は 1656320 バイト、SHA-256 は F882B4B1E73616BB0C6F33E33A27B62C3545794D48F4B3486094E39718885740。ProgramData への上書きは保留。
+
+## 2026-12-09 光源の表示と3Dモデル
+
+- 「光源を表示」（初期値オン）と「光源の拡大率」（初期値100%、範囲10〜400%）を「灯り」に追加した。表示をオフにすると本体と炎が隠れる。消灯中や復旧後も本体の表示が可能。
+- Source/Common/Blackout_LightSource.pas で懐中電灯とロウソクの本体をメッシュ化し、深度付きの正射影で合成する。懐中電灯は照射と姿勢を共有する。ロウソクの炎は2Dで描画する。拡大率は本体と炎に適用し、照射位置と照射範囲は照明の設定に従う。
+- Win64 Debug、Release の順に Rebuild し、両方とも警告0・エラー0。BlackoutVerify.exe で各本番 AUF2 を213フレーム検査した。光源の表示切替、回転、拡大縮小、消灯、透過部分への合成と描画領域の端を含む。
+- Release は Win64/Verification/Release/SYNC_Blackout.auf2、1674240 バイト。SHA-256 は 67535A283DF33EA9268EE7124566C53526EE4A7B532D993B8F465A1ECB226822。AviUtl2 が既存版をロード中で ProgramData への上書きは保留。描画見本は Win64/Verification/Previews/LightSources.png。
+
+## 2026-12-09 懐中電灯の回転中心
+
+- 「懐中電灯」に「中心 X・Y・Z」を追加した。回転前のレンズからのオフセットで、初期値は各0。3D本体と照射円錐は、同じ回転中心で求めたレンズ位置と姿勢を使う。
+- Win64 Debug、Release の順に Rebuild し、両方とも警告0・エラー0。各本番 AUF2 を222フレーム検査した。XYZの回転中心、回転なしでの位置、3D本体と照射範囲の一致、光源の拡大率と照射位置の独立を確認した。
+- 配置先の Release AUF2 を更新し、配置済みファイルも222フレーム検査した。1674752 バイト、SHA-256 は 7A4A3DBEB98836F7ECD411E0FAE85CC3F3040D616DBADA3A8D073A17BD198E61。
